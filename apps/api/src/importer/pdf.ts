@@ -76,7 +76,9 @@ const WEAK_TOTAL_RE = /total (da )?fatura|^subtotal\b/i;
 const PREVIOUS_TOTAL_RE = /anterior|fatura de (jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)/i;
 /** Pagamento da fatura anterior dentro da própria fatura: não faz parte do total a pagar. */
 export function isStatementPaymentLine(description: string): boolean {
-  return /pagamento (recebido|efetuado|em \d{1,2}|d[ae] fatura|fatura|on.?line)|pgto (fatura|recebido)|credito de pagamento|obrigado pelo pagamento|debito autom/.test(
+  // "Crédito de atraso" e "encerramento de dívida" (Nubank) são a mecânica de quitar um saldo em atraso: o pagamento
+  // e o crédito se anulam, e o que sobra de juros/multa/IOF vem em linhas próprias.
+  return /pagamento (recebido|efetuado|em \d{1,2}|d[ae] fatura|fatura|on.?line)|pgto (fatura|recebido)|credito de pagamento|credito de atraso|obrigado pelo pagamento|deb(ito)? autom|encerramento de divida|juros de divida encerrada/.test(
     normalizeText(description),
   );
 }
@@ -86,6 +88,8 @@ const LONE_MONEY_RE = /^[-+]?(?:R\$\s?)?[-+]?\d{1,3}(?:\.\d{3})*,\d{2}$/;
 const PAGE_NOISE_RE = /^--\s*\d+\s+of\s+\d+\s*--$|^data\s+lan[cç]/i;
 const ENDS_WITH_MONEY_RE = /(?:^|\s)[-+]?(?:R\$\s?)?[-+]?\d{1,3}(?:\.\d{3})*,\d{2}$/;
 const DUE_RE = /vencimento\D{0,25}(\d{2}\/\d{2}\/\d{4})/i;
+// "Data de vencimento: 09 DEZ 2026" (Nubank).
+const DUE_TEXT_RE = new RegExp(`vencimento\\D{0,25}(\\d{2})\\s+(${MONTHS})\\.?\\s+(\\d{4})`, 'i');
 // Valor com ponto decimal e vírgula de milhar ("-6,436.50"): o app do Itaú exporta assim a fatura aberta.
 const US_MONEY_RE = /(?<![\d.,])(-?)(\d{1,3}(?:,\d{3})+|\d+)\.(\d{2})(?![\d.,])/g;
 const BR_MONEY_COUNT_RE = /\d,\d{2}(?!\d)/g;
@@ -127,10 +131,33 @@ export function parseStatementText(
   // Se o documento usa "-" nas saídas (vários valores negativos), o valor sem sinal é entrada.
   const marksOutflows = opts.kind !== 'card' && lines.filter((l) => /(?:^|\s)-\s?(?:R\$\s?)?\d{1,3}(?:\.\d{3})*,\d{2}$/.test(l)).length >= 3;
 
+  // Itaú lista no fim da fatura as parcelas que ainda vão cair ("Compras parceladas - próximas faturas"): não são desta fatura.
+  let inFutureSection = false;
+  // "Repasse de IOF em R$ 17,04": o banco soma o IOF de compras internacionais num total só; entra na conta que confere o total,
+  // mas não vira lançamento (o IOF de cada compra já vem no CSV do banco).
+  let aggregatedIof = 0;
+  let inFutureLaunches = false;
+  let futureSkipped = 0;
+
   for (const [lineNo, line] of lines.entries()) {
+    if (/^compras parceladas.{0,20}pr[oó]ximas faturas/i.test(line)) inFutureSection = true;
+    else if (inFutureSection && /^(total para pr[oó]ximas faturas|limites? de cr[eé]dito|limite total)/i.test(line)) inFutureSection = false;
+    const iof = line.match(/^repasse de iof\b.*?(\d{1,3}(?:\.\d{3})*,\d{2})$/i);
+    if (iof) aggregatedIof += parseMoney(iof[1]) ?? 0;
+    if (inFutureSection) continue;
+    // Extrato do Itaú traz "Lançamentos futuros" (ex.: débito automático agendado) antes dos lançamentos reais:
+    // ainda não aconteceram, então não entram (o débito vira lançamento quando ocorrer).
+    if (/^lan[cç]amentos futuros$/i.test(line)) { inFutureLaunches = true; continue; }
+    if (inFutureLaunches && /^lan[cç]amentos$/i.test(line)) inFutureLaunches = false;
+    if (inFutureLaunches) {
+      if (DATE_AT_START.test(line)) futureSkipped++;
+      continue;
+    }
     if (detectedDue === null) {
       const d = line.match(DUE_RE);
+      const t = line.match(DUE_TEXT_RE);
       if (d) detectedDue = parseDate(d[1]);
+      else if (t) detectedDue = parseDate(`${t[1]} ${t[2]} ${t[3]}`);
       else if (/vencimento\s*$/i.test(line)) {
         // Tabela "Cartão | Valor (parcial) | Vencimento": a data vem no fim da linha seguinte.
         const next = lines[lineNo + 1]?.match(/(\d{2}\/\d{2}\/\d{4})$/);
@@ -273,7 +300,7 @@ export function parseStatementText(
       warnings.push(`Só ${rows.length} de ${candidates} linhas com data foram interpretadas.`);
     }
     if (opts.kind === 'card' && detectedTotal !== null) {
-      const net = rows.filter((r) => !isStatementPaymentLine(r.description)).reduce((s, r) => s + (r.direction === 'out' ? r.abs_cents : -r.abs_cents), 0);
+      const net = rows.filter((r) => !isStatementPaymentLine(r.description)).reduce((s, r) => s + (r.direction === 'out' ? r.abs_cents : -r.abs_cents), aggregatedIof);
       if (strongTotals.includes(net)) detectedTotal = net;
       reconciliation = detectedTotal - net;
       if (reconciliation !== 0) {
@@ -287,6 +314,9 @@ export function parseStatementText(
     // Texto de imagem nunca é tratado como confiável: o usuário confere linha a linha.
     confidence = 'low';
     warnings.unshift('O texto foi lido de uma imagem (OCR) e pode ter erros de dígitos, datas ou valores. Compare cada linha com a imagem antes de importar.');
+  }
+  if (futureSkipped > 0) {
+    warnings.push(`${futureSkipped} lançamento${futureSkipped === 1 ? '' : 's'} futuro${futureSkipped === 1 ? '' : 's'} (agendado${futureSkipped === 1 ? '' : 's'}) ${futureSkipped === 1 ? 'foi ignorado' : 'foram ignorados'}: só entra o que já aconteceu.`);
   }
   if (yearless && rows.length) {
     warnings.push(`As datas do documento não trazem o ano; foi usado o ano do mês de referência (${opts.refMonth.split('-').reverse().join('/')}). Confira.`);

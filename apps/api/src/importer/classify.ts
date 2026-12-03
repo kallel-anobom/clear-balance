@@ -151,7 +151,9 @@ function typeFits(type: SuggestedType, kind: TargetKind, direction: 'in' | 'out'
 const OVERDRAFT_PAYMENT = /\b(pagamento|pgto|pag|amortizacao|cobertura|quitacao)\b.*\b(cheque especial|limite|lis)\b/;
 const OVERDRAFT_COST = /cheque especial|juros (limite|cheque|cred|conta)|\blis\b|encargos|\biof\b|tarifa|\btar\b|anuidade/;
 const INVOICE_PAYMENT_ACCOUNT = /(pagamento|pgto|pag)\b.*\b(fatura|cartao)|fatura (do )?cartao|\bfatura\b/;
-const INVOICE_PAYMENT_ON_CARD = /pagamento (recebido|efetuado|de fatura|fatura|em|debito autom|autom)|pgto (fatura|recebido)|credito de pagamento|obrigado pelo pagamento|pagamento on.?line|debito automatico/;
+const INVOICE_PAYMENT_ON_CARD = /pagamento (recebido|efetuado|de fatura|fatura|em|debito autom|deb autom|autom)|pgto (fatura|recebido)|credito de pagamento|credito de atraso|obrigado pelo pagamento|pagamento on.?line|debito automatico/;
+// Nubank: ao quitar um saldo em atraso, "Juros de dívida encerrada" é anulado por "Encerramento de dívida" (valores iguais).
+const DEBT_CLOSED_ON_CARD = /encerramento de divida|juros de divida encerrada/;
 // Saldo da fatura anterior que aparece como linha na fatura nova (ex.: "Valor pendente do mês anterior"):
 // as compras já foram contadas no mês em que aconteceram, então nunca é compra nova.
 const CARRYOVER_ON_CARD = /(valor|saldo) pendente (do mes|da fatura) anterior|saldo (restante )?(da )?fatura anterior|saldo anterior|fatura anterior/;
@@ -207,6 +209,9 @@ function keywordSuggest(opts: SuggestOpts): Suggestion {
     }
     if (opts.direction === 'in' && INVOICE_PAYMENT_ON_CARD.test(d)) {
       return { ...base, type: 'expense', skip_by_default: true, note: 'Pagamento da fatura: é saída de caixa, não compra. Importe-o pelo extrato da conta.' };
+    }
+    if (DEBT_CLOSED_ON_CARD.test(d)) {
+      return { ...base, type: 'expense', skip_by_default: true, note: 'Dívida encerrada: o valor lançado e o encerramento se anulam. Os juros, a multa e o IOF de atraso vêm em linhas próprias.' };
     }
     const s = { ...base, type: 'expense' as const, category_slug: categoryFor(d), needs_review: false };
     if (opts.direction === 'in') s.note = 'Crédito/estorno: abate o gasto da fatura.';
