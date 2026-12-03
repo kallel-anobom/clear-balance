@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseCsv } from '../src/importer/csv.js';
-import { normalizeUsDecimals, parseStatementText } from '../src/importer/pdf.js';
+import { isStatementPaymentLine, normalizeUsDecimals, parseStatementText } from '../src/importer/pdf.js';
 import { fingerprint, suggest } from '../src/importer/classify.js';
 
 const buf = (s: string) => Buffer.from(s, 'utf8');
@@ -189,6 +189,102 @@ Total da fatura 200,00
     expect(r.detected_due_date).toBe('2026-12-09');
     expect(r.reconciliation_cents).toBe(0); // o pagamento do débito automático fica fora da soma
     expect(r.confidence).toBe('ok');
+  });
+
+  it('fatura fechada do Itaú: ignora parcelas futuras, soma o repasse de IOF no total e o débito automático', () => {
+    const text = [
+      'Total da fatura anterior 100,00',
+      'Pagamento efetuado em 09/11/2026 -100,00',
+      'Lançamentos atuais 300,00',
+      'Total desta fatura 300,00',
+      'Total a pagar R$ 350,00 -',
+      'Vencimento: 09/12/2026',
+      'Pagamentos efetuados',
+      '09/11 PAGAMENTO DEB AUTOMATIC -100,00',
+      'Total dos pagamentos -100,00',
+      'Lançamentos: compras e saques',
+      'DATA ESTABELECIMENTO VALOR EM R$',
+      '18/11 LOJA UM 150,00',
+      'alimentacao CIDADE',
+      '17/11 LOJA DOIS 02/03 100,00',
+      'Lançamentos internacionais',
+      '03/11 SERVICO EXTERIOR 40,00',
+      '10,00 USD 10,00',
+      'Dólar de Conversão R$ 4,00',
+      'Total transações inter. em R$ 40,00',
+      'Repasse de IOF em R$ 10,00',
+      'Total lançamentos inter. em R$ 50,00',
+      'Total dos lançamentos atuais 300,00',
+      'Compras parceladas - próximas faturas',
+      'DATA ESTABELECIMENTO VALOR EM R$',
+      '17/01 LOJA DOIS 03/03 100,00',
+      'Total para próximas faturas 100,00',
+      'Limites de crédito Valor em R$',
+    ].join('\n');
+    const r = parseStatementText(text, { kind: 'card', refMonth: '2026-12' });
+    expect(r.rows.filter((x) => !isStatementPaymentLine(x.description)).map((x) => x.abs_cents)).toEqual([15000, 10000, 4000]);
+    expect(r.detected_total_cents).toBe(30000); // vale o "Total desta fatura", não o "Total a pagar" com encargos
+    expect(r.detected_due_date).toBe('2026-12-09');
+    expect(r.reconciliation_cents).toBe(0);
+    expect(r.confidence).toBe('ok');
+  });
+
+  it('fatura do Nubank com atraso: crédito de atraso e encerramento de dívida não contam; juros, multa e IOF entram', () => {
+    const text = [
+      'Data de vencimento: 09 DEZ 2026',
+      'Total a pagar R$ 120,00',
+      'TRANSAÇÕES DE 02 NOV A 02 DEZ',
+      '05 NOV •••• 1234 Loja Teste R$ 100,00',
+      'Pagamentos e Financiamentos -R$ 480,00',
+      '11 NOV Pagamento em 11 NOV −R$ 500,00',
+      '09 NOV Crédito de atraso −R$ 500,00',
+      '09 NOV Saldo em atraso',
+      '• Saldo em aberto de R$ 500,00.',
+      'R$ 500,00',
+      '11 NOV IOF de atraso',
+      'Referente ao valor em aberto de R$ 500,00 de 11/11/2026 (Valor original:',
+      'R$ 510,00)',
+      'R$ 5,00',
+      '11 NOV Juros de dívida encerrada R$ 30,00',
+      '11 NOV Juros de atraso',
+      'Referente ao valor em aberto de R$ 500,00 de 11/11/2026',
+      'R$ 5,00',
+      '11 NOV Encerramento de dívida −R$ 30,00',
+      '11 NOV Multa de atraso',
+      'Referente ao valor em aberto de R$ 500,00 de 11/11/2026',
+      'R$ 10,00',
+    ].join('\n');
+    const r = parseStatementText(text, { kind: 'card', refMonth: '2026-12' });
+    expect(r.detected_due_date).toBe('2026-12-09');
+    expect(r.detected_total_cents).toBe(12000);
+    expect(r.reconciliation_cents).toBe(0);
+    expect(r.rows.find((x) => x.description === 'IOF de atraso')?.abs_cents).toBe(500);
+    expect(r.rows.find((x) => x.description === 'Multa de atraso')?.abs_cents).toBe(1000);
+    expect(isStatementPaymentLine('Crédito de atraso')).toBe(true);
+    expect(isStatementPaymentLine('Encerramento de dívida')).toBe(true);
+    expect(isStatementPaymentLine('Juros de atraso')).toBe(false);
+  });
+
+  it('extrato do Itaú: lançamentos futuros (débito agendado) ficam de fora', () => {
+    const text = [
+      'Extrato conta corrente',
+      'Lançamentos futuros',
+      'Saídas futuras',
+      'Data Lançamentos Descrição Valor (R$) Saldo (R$)',
+      '09/12/2026 DÉBITO AUTOMÁTICO FATURA TESTE -300,00',
+      'Lançamentos',
+      'Data Lançamentos Descrição Valor (R$) Saldo (R$)',
+      '03/12/2026 PAGAMENTO DE BOLETO EXEMPLO LTDA -50,00',
+      '02/12/2026 PIX RECEBIDO FULANO TESTE 20,00',
+      '01/12/2026 PAGAMENTO DE IMPOSTO IOF -2,00',
+    ].join('\n');
+    const r = parseStatementText(text, { kind: 'account', refMonth: '2026-12' });
+    expect(r.rows.map((x) => [x.date, x.direction, x.abs_cents])).toEqual([
+      ['2026-12-03', 'out', 5000],
+      ['2026-12-02', 'in', 2000],
+      ['2026-12-01', 'out', 200],
+    ]);
+    expect(r.warnings.join(' ')).toMatch(/futuro/);
   });
 
   it('não converte valores quando o PDF já usa vírgula decimal', () => {

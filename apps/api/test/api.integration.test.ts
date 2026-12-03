@@ -31,6 +31,10 @@ describe.skipIf(!available)('API + PostgreSQL', () => {
   let poolEnd: () => Promise<void>;
 
   beforeAll(async () => {
+    // Os dados de teste são de novembro/2026 (ex.: fatura que fecha em 25/11 precisa estar "aberta"): fixa só a data,
+    // senão o teste quebra quando o calendário real passa do fechamento.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-20T15:00:00Z'));
     process.env.DATABASE_URL = TEST_URL;
     // O teste não pode depender do .env de quem roda (no CI ele não existe).
     // Só vale fora de produção; o bloco "login" abaixo testa a API com autenticação ligada.
@@ -43,6 +47,7 @@ describe.skipIf(!available)('API + PostgreSQL', () => {
     app = await buildApp();
   });
   afterAll(async () => {
+    vi.useRealTimers();
     await app?.close();
     await poolEnd?.();
   });
