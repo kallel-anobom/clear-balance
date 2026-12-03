@@ -204,3 +204,48 @@ describe('custo total do mês', () => {
     expect(o.spending.excluded).toEqual([]);
   });
 });
+
+describe('dinheiro do mês: contas x faturas e quanto tirar da reserva', () => {
+  const inv = (p: Partial<InvoiceRow>): InvoiceRow => ({
+    id: ++seq, card_id: 1, card_name: 'Cartão A', due_date: '2026-11-20', closing_date: '2026-11-13',
+    statement_total_cents: null, paid_on: null, lines_total_cents: 0, lines_count: 0, ...p,
+  });
+  const base = () => [
+    // salário líquido estimado e saídas da conta (uma paga, uma prevista)
+    tx({ type: 'income', status: 'scheduled', paid_on: null, due_date: '2026-11-16', total_cents: 1000000, gross_cents: 1300000, deductions_cents: 300000, is_estimate: true }),
+    tx({ total_cents: 200000, description: 'Aluguel' }),
+    tx({ status: 'scheduled', paid_on: null, due_date: '2026-11-25', total_cents: 150000, description: 'Carro' }),
+    // pagamento de fatura já feito (saída de caixa, não despesa)
+    tx({ type: 'invoice_payment', total_cents: 300000, card_id: 2, invoice_id: 99 }),
+  ];
+
+  it('separa contas e faturas, soma as saídas e mostra quanto falta cobrir com a reserva', () => {
+    const o = run(base(), { invoices: [inv({ statement_total_cents: 700000 })] });
+    const s = o.cash_summary;
+    expect(s.accounts).toMatchObject({ total_cents: 350000, paid_cents: 200000, pending_cents: 150000 });
+    expect(s.cards).toMatchObject({ total_cents: 1000000, paid_cents: 300000, pending_cents: 700000, count: 2 });
+    expect(s.cards.items.map((i) => i.label)).toContain('Fatura Cartão A');
+    expect(s.outflows_cents).toBe(1350000);
+    expect(s.inflows_cents).toBe(1000000);
+    expect(s.result_cents).toBe(-350000);
+    expect(s.shortfall_cents).toBe(350000);
+    expect(s.inflows_estimated).toBe(true);
+  });
+
+  it('reembolso pendente reduz a retirada só no cenário "se todos pagarem"', () => {
+    const o = run(base(), {
+      invoices: [inv({ statement_total_cents: 700000 })],
+      reimbursements: [{ id: 1, description: 'Plano', month_ref: '2026-11', shared_with: 'Ana', others_cents: 100000, received_cents: 0 }],
+    });
+    expect(o.cash_summary.shortfall_cents).toBe(350000);
+    expect(o.cash_summary.reimbursements_pending_cents).toBe(100000);
+    expect(o.cash_summary.shortfall_with_reimbursements_cents).toBe(250000);
+  });
+
+  it('quando as entradas cobrem as saídas, não há retirada', () => {
+    const o = run(base().slice(0, 2));
+    expect(o.cash_summary.result_cents).toBe(800000);
+    expect(o.cash_summary.shortfall_cents).toBe(0);
+    expect(o.cash_summary.shortfall_with_reimbursements_cents).toBe(0);
+  });
+});

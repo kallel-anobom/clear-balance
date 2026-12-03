@@ -172,6 +172,8 @@ export interface CheckItem {
 }
 export interface ChecksResponse { month: string; checks: CheckItem[]; total: number; passed: number; certain_pct: number | null }
 
+interface CashPart { count: number; total_cents: number; paid_cents: number; pending_cents: number; has_estimates: boolean }
+
 export interface Overview {
   month: string; today: string;
   spending: {
@@ -208,6 +210,14 @@ export interface Overview {
     projected_balance_cents: number | null; projected_with_reimbursements_cents: number | null;
     month_result_cents: number; month_result_with_reimbursements_cents: number;
     has_estimates: boolean; has_unconfirmed_dates: boolean;
+  };
+  /** Dinheiro do mês (caixa): contas x faturas dos cartões e quanto falta cobrir com a reserva. */
+  cash_summary: {
+    accounts: CashPart;
+    cards: CashPart & { items: { label: string; date: string | null; amount_cents: number; status: 'paid' | 'pending'; estimated: boolean }[] };
+    outflows_cents: number; inflows_cents: number; inflows_estimated: boolean;
+    result_cents: number; shortfall_cents: number;
+    reimbursements_pending_cents: number; shortfall_with_reimbursements_cents: number;
   };
   attention: { code: string; text: string; count: number }[];
   yearly_without_month: string[];
