@@ -6,10 +6,12 @@ Leia primeiro o `AGENTS.md` da raiz. Aqui ficam só os detalhes da interface.
 
 ```
 src/main.tsx, App.tsx   entrada, rotas (react-router) e layout
-src/pages/              Overview (Visão do mês), Transactions, Cards, Installments (Parcelas, todos os cartões), Import, Settings
+src/pages/              Overview (Visão do mês, simples, com detalhes recolhidos), Reserve (Fundo de emergência), Transactions, Cards, Installments (Parcelas, todos os cartões), Import, Settings
 src/api.ts              cliente HTTP (api.get/post/put/patch/del/upload) e os TIPOS das respostas da API
 src/hooks.ts            useMonth (mês na URL ?mes=AAAA-MM), useLookups, useRefresh
 src/components.tsx      Panel, Badge, Field, MoneyField, Modal, Empty, Loading, ErrorBox
+src/ui.tsx              Section (bloco recolhido que só carrega ao abrir) e Light (semáforo)
+src/Reserve.tsx         cartão da reserva e gráfico de barras (SVG puro); reserveCalc.ts tem a simulação "E se...?"
 src/format.ts           brl, dateBR, monthLabel, addMonths, parseMoneyInput
 src/Insights.tsx        comparação, assinaturas e resumo do mês com IA
 src/Budgets.tsx         painel de orçamento por categoria

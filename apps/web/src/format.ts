@@ -10,6 +10,18 @@ export const dateBR = (iso: string | null | undefined) =>
 const MONTHS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 export const monthLabel = (ym: string) => `${MONTHS[Number(ym.slice(5, 7)) - 1]} de ${ym.slice(0, 4)}`;
 export const monthShort = (ym: string) => `${ym.slice(5, 7)}/${ym.slice(0, 4)}`;
+const ABBR = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+/** "2027-02" → "fev/27", para rótulos curtos de gráfico. */
+export const monthAbbr = (ym: string) => `${ABBR[Number(ym.slice(5, 7)) - 1]}/${ym.slice(2, 4)}`;
+
+/** Centavos → "R$ 16,5 mil" ou "R$ 980": valor curto para rótulos de gráfico. */
+export function brlShort(cents: number): string {
+  const v = cents / 100;
+  const abs = Math.abs(v);
+  const sign = v < 0 ? '−' : '';
+  if (abs >= 1000) return `${sign}R$ ${(abs / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mil`;
+  return `${sign}R$ ${Math.round(abs)}`;
+}
 
 export function addMonths(ym: string, delta: number): string {
   const [y, m] = ym.split('-').map(Number);
