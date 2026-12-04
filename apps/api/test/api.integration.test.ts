@@ -767,6 +767,36 @@ describe.skipIf(!available)('API + PostgreSQL', () => {
     });
   });
 
+  describe('previsão: contas recorrentes de meses ainda não abertos', () => {
+    type Row = Record<string, any>;
+    it('inclui a recorrência como estimada e não duplica quando o mês é aberto', async () => {
+      const desc = 'Conta Fixa Previsão Teste';
+      const rec = await json('POST', '/recurring', {
+        description: desc, type: 'expense', frequency: 'monthly', day_of_month: 12, start_month: '2027-02', end_month: '2027-02', total_cents: 123400,
+      });
+      expect(rec.status).toBe(201);
+      const feb = async () => ((await json('GET', '/overview/outlook?from=2026-12&months=3')).body.months as Row[]).find((m) => m.month === '2027-02')!;
+      const find = (m: Row) => (m.other_items as Row[]).filter((i) => i.label === desc);
+
+      const before = await feb();
+      expect(find(before)).toEqual([{ key: expect.any(String), label: desc, date: '2027-02-12', amount_cents: 123400, estimated: true }]);
+      expect(before.has_estimates).toBe(true);
+
+      // Aberto o mês, o lançamento existe: aparece uma vez só (agora como lançamento real, não estimado).
+      expect((await json('POST', '/months/2027-02/ensure')).status).toBe(200);
+      const after = await feb();
+      expect(find(after)).toHaveLength(1);
+      expect(find(after)[0]).toMatchObject({ amount_cents: 123400, estimated: false });
+
+      // Mês pulado de propósito não volta como estimativa.
+      for (const t of (await json('GET', '/transactions?month=2027-02')).body as Row[]) {
+        if (t.description === desc) await json('DELETE', `/transactions/${t.id}`);
+      }
+      expect(find(await feb())).toHaveLength(0);
+      expect((await json('DELETE', `/recurring/${rec.body.id}`)).status).toBe(204);
+    });
+  });
+
   describe('reserva de emergência', () => {
     type Row = Record<string, any>;
     const reserve = async () => (await json('GET', '/overview/reserve')).body as Row;

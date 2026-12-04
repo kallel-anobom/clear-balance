@@ -137,7 +137,7 @@ A tela **Lançar compra** (`/rapido`) registra uma compra no cartão em segundos
 
 ### Previsão dos próximos meses (quanto vou pagar)
 
-No topo da *Visão do mês*, o painel **Quanto vou pagar nos próximos meses** responde, para o mês atual e os 2 seguintes, quanto **sai da conta** em cada mês. É visão de **caixa**, diferente do *Custo do mês* (que é por competência, pela data da compra): entram as **faturas que vencem** naquele mês (inclusive compras feitas em meses anteriores) mais as contas e recorrências ainda pendentes. O pagamento da fatura continua sendo só saída de caixa, nunca despesa.
+No topo da *Visão do mês*, o painel **Quanto vou pagar nos próximos meses** responde, para o mês atual e os 2 seguintes, quanto **sai da conta** em cada mês. É visão de **caixa**, diferente do *Custo do mês* (que é por competência, pela data da compra): entram as **faturas que vencem** naquele mês (inclusive compras feitas em meses anteriores) mais as contas e recorrências ainda pendentes. O pagamento da fatura continua sendo só saída de caixa, nunca despesa. Contas recorrentes ativas que ainda não viraram lançamento no mês (o sistema só as cria quando o mês é aberto) entram na previsão como **estimadas**, com o valor e o dia da recorrência; ao abrir o mês, elas passam a ser lançamentos reais, sem duplicar. Para a previsão refletir o que sai da conta, cadastre o valor **cheio** da recorrência (o que você paga) e, se for dividida, a sua parte em *minha parte*.
 
 - **Fatura com total confirmado** (você informou o total do extrato): usa esse total.
 - **Fatura já fechada:** usa o que foi lançado.

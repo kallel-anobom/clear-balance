@@ -2,6 +2,7 @@ import { pool } from '../db.js';
 import { addMonths, clampedDate, monthBounds, monthOf, todayISO } from '../lib.js';
 import { invoiceDatesForDue } from './invoices.js';
 import { buildOutlookMonth, estimateInvoice, HISTORY_INVOICES, type InvoiceInfo, type OutlookMonth } from './outlook.js';
+import type { FlowItem } from './overview.js';
 import { buildOverview } from './overviewData.js';
 
 interface InvoiceAgg extends InvoiceInfo { paid_on: string | null }
@@ -13,6 +14,34 @@ const agg = (today: string) => `
   max(t.occurred_on) filter (where not t.is_projected and t.occurred_on <= ${today}) as last_purchase_on`;
 
 export const MAX_OUTLOOK_MONTHS = 6;
+
+/**
+ * Contas recorrentes ativas que ainda NÃO viraram lançamento no mês. O sistema só cria os lançamentos de um mês quando
+ * ele é aberto (`ensureMonth`); sem isto, a previsão enxergaria zero contas fixas nos meses que você ainda não abriu.
+ * Mesmo critério de `ensureMonth` (período, mês do ano, mês pulado de propósito, já lançado). São estimativas: o valor
+ * é o da recorrência e a data só vale se ela tiver dia definido. Cada item vira pagamento (valor cheio, não a minha parte).
+ */
+async function pendingRecurring(month: string, today: string): Promise<FlowItem[]> {
+  const [year, mon] = month.split('-').map(Number);
+  const { rows } = await pool.query(
+    `select r.id, r.description, r.total_cents, r.day_of_month from recurring_items r
+     where r.active and r.type = 'expense'
+       and (r.start_month is null or r.start_month <= $1)
+       and (r.end_month is null or r.end_month >= $1)
+       and (r.frequency = 'monthly' or r.month_of_year = $2)
+       and not exists (select 1 from recurring_skips s where s.recurring_id = r.id and s.month_ref = $1)
+       and not exists (select 1 from transactions t where t.recurring_id = r.id and t.month_ref = $1)
+     order by r.day_of_month nulls last, r.description`,
+    [month, mon],
+  );
+  return rows.map((r) => {
+    const date: string | null = r.day_of_month ? clampedDate(year, mon, r.day_of_month) : null;
+    return {
+      key: `rec-${r.id}-${month}`, kind: 'conta' as const, label: r.description, date, amount_cents: r.total_cents,
+      status: 'pending' as const, estimated: true, date_confirmed: false, overdue: date !== null && date < today, tx_id: null, invoice_id: null,
+    };
+  });
+}
 
 export type MonthOverview = Awaited<ReturnType<typeof buildOverview>>;
 
@@ -30,7 +59,7 @@ export async function computeOutlook(
   const start = monthBounds(list[0]).start;
   const end = monthBounds(list[list.length - 1]).end;
 
-  const [due, closed, cards, overviews] = await Promise.all([
+  const [due, closed, cards, overviews, virtual] = await Promise.all([
     pool.query(
       `select i.id as invoice_id, i.card_id, c.name as card_name, i.due_date, i.closing_date, i.statement_total_cents, i.partial_total_cents, i.partial_on, i.paid_on, ${agg('$3')}
        from invoices i join cards c on c.id = i.card_id
@@ -49,6 +78,8 @@ export async function computeOutlook(
     ),
     pool.query('select id, name, closing_day, due_day from cards order by name'),
     Promise.all(list.map((m) => buildOverview(m, today))),
+    // Só do mês atual em diante: mês passado sem lançamento é mês que não aconteceu, não conta a pagar.
+    Promise.all(list.map((m) => (m >= monthOf(today) ? pendingRecurring(m, today) : Promise.resolve([] as FlowItem[])))),
   ]);
 
   // Parte variável das últimas faturas fechadas, por cartão (mais recente primeiro).
@@ -83,7 +114,7 @@ export async function computeOutlook(
         };
         estimates.push(estimateInvoice(info, history.get(card.id)!, today));
       }
-      return buildOutlookMonth({ month, today, paid_cents: ov.cash.paid_cents, cash_items: ov.cash.items, invoices: estimates });
+      return buildOutlookMonth({ month, today, paid_cents: ov.cash.paid_cents, cash_items: [...ov.cash.items, ...virtual[idx]], invoices: estimates });
     }),
   };
 }
