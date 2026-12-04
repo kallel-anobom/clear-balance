@@ -172,6 +172,8 @@ export interface CheckItem {
 }
 export interface ChecksResponse { month: string; checks: CheckItem[]; total: number; passed: number; certain_pct: number | null }
 
+interface CashPart { count: number; total_cents: number; paid_cents: number; pending_cents: number; has_estimates: boolean }
+
 export interface Overview {
   month: string; today: string;
   spending: {
@@ -208,6 +210,14 @@ export interface Overview {
     projected_balance_cents: number | null; projected_with_reimbursements_cents: number | null;
     month_result_cents: number; month_result_with_reimbursements_cents: number;
     has_estimates: boolean; has_unconfirmed_dates: boolean;
+  };
+  /** Dinheiro do mês (caixa): contas x faturas dos cartões e quanto falta cobrir com a reserva. */
+  cash_summary: {
+    accounts: CashPart;
+    cards: CashPart & { items: { label: string; date: string | null; amount_cents: number; status: 'paid' | 'pending'; estimated: boolean }[] };
+    outflows_cents: number; inflows_cents: number; inflows_estimated: boolean;
+    result_cents: number; shortfall_cents: number;
+    reimbursements_pending_cents: number; shortfall_with_reimbursements_cents: number;
   };
   attention: { code: string; text: string; count: number }[];
   yearly_without_month: string[];
@@ -247,7 +257,7 @@ export interface AiSettings { enabled: boolean; available: boolean; month: strin
 export interface MonthSummary {
   month: string; model: string; resumo: string; destaques: string[]; sugestoes: string[]; facts: { label: string; value: string }[];
 }
-export interface AppSettings { own_transfer_names: string[]; monthly_limit_cents: number | null; ai: AiSettings }
+export interface AppSettings { own_transfer_names: string[]; monthly_limit_cents: number | null; reserve_floor_cents: number | null; ai: AiSettings }
 
 export interface ApplyResult {
   dry_run: boolean; total_uncategorized: number; matched: number; updated: number;
@@ -269,4 +279,14 @@ export interface PreviewResponse {
     stats?: { lines: number; lines_with_money: number; date_headers: number; reader: 'classic' | 'app' | 'ai' };
   };
   rows: PreviewRow[];
+}
+
+export interface ReserveMonth {
+  month: string; is_current: boolean; outflow_cents: number; inflow_cents: number; inflow_carried: boolean;
+  result_cents: number; balance_cents: number; level: 'ok' | 'warn' | 'bad'; has_estimates: boolean;
+}
+export interface ReserveResponse {
+  from: string; has_balance: boolean; reserve_cents: number | null; other_cents: number | null; total_cents: number | null;
+  floor_cents: number | null; months: ReserveMonth[]; first_below_floor: string | null; first_negative: string | null;
+  avg_gap_cents: number; runway_months: number | null; runway_ends_in: string | null; level: 'unknown' | 'ok' | 'warn' | 'bad';
 }

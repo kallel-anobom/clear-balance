@@ -7,6 +7,7 @@ import { MONTH_RE, monthOf, todayISO } from '../lib.js';
 import { countAiCall, getAiState } from '../services/ai.js';
 import { loadChecks } from '../services/checksData.js';
 import { loadOutlook, MAX_OUTLOOK_MONTHS } from '../services/outlookData.js';
+import { loadReserve } from '../services/reserveData.js';
 import { loadReport } from '../services/reportData.js';
 import { buildOverview, loadComparison } from '../services/overviewData.js';
 import { buildFacts, writeSummary } from '../services/summary.js';
@@ -39,6 +40,9 @@ export async function overviewRoutes(app: FastifyInstance) {
     }
     return loadOutlook(from, months);
   });
+
+  // Reserva de emergência: saldo, piso e até quando o dinheiro aguenta o ritmo de saída (próximos 6 meses).
+  app.get('/overview/reserve', async () => loadReserve());
 
   // Resumo do mês escrito por IA (opcional, só ao clicar). A IA recebe apenas agregados já calculados aqui;
   // o texto é descartado se citar qualquer número que não esteja nesses agregados.

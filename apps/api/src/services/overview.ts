@@ -412,6 +412,37 @@ export function computeOverview(input: OverviewInput) {
       pendingOutflows.some((o) => !o.date_confirmed) || incomes.some((t) => !t.date_confirmed || cashDate(t) === null),
   };
 
+  // ---------- 6b. Dinheiro do mês: contas x faturas e quanto falta cobrir ----------
+  // Visão de CAIXA (o que sai da conta), diferente do custo (competência): aqui as faturas que vencem no mês
+  // entram pelo valor da fatura, não pelas compras. É a conta para saber quanto tirar da reserva.
+  const cardFlows = outflows.filter((o) => o.kind === 'fatura');
+  const accountFlows = outflows.filter((o) => o.kind !== 'fatura');
+  const flowPart = (xs: FlowItem[]) => ({
+    count: xs.length,
+    total_cents: sum(xs.map((o) => o.amount_cents)),
+    paid_cents: sum(xs.filter((o) => o.status === 'paid').map((o) => o.amount_cents)),
+    pending_cents: sum(xs.filter((o) => o.status === 'pending').map((o) => o.amount_cents)),
+    has_estimates: xs.some((o) => o.estimated),
+  });
+  const cashSummary = {
+    accounts: flowPart(accountFlows),
+    cards: {
+      ...flowPart(cardFlows),
+      items: cardFlows.map((o) => ({
+        label: o.label, date: o.date, amount_cents: o.amount_cents, status: o.status, estimated: o.estimated,
+      })),
+    },
+    outflows_cents: totalOutflowsCents,
+    // Salário líquido + reembolsos já recebidos ou agendados para o mês.
+    inflows_cents: income.net_cents + reimbursementReceivedInMonth + reimbursementScheduledInMonth,
+    inflows_estimated: incomes.some((t) => t.is_estimate),
+    result_cents: monthResult,
+    // Quanto falta para fechar o mês sem saldo na conta: é o que precisa vir da reserva.
+    shortfall_cents: Math.max(0, -monthResult),
+    reimbursements_pending_cents: reimb.pending_month_cents,
+    shortfall_with_reimbursements_cents: Math.max(0, -(monthResult + reimb.pending_month_cents)),
+  };
+
   // ---------- 7. Pendências para revisão ----------
   const attention: Attention[] = [];
   const add = (code: string, text: string, count: number) => count > 0 && attention.push({ code, text, count });
@@ -457,6 +488,7 @@ export function computeOverview(input: OverviewInput) {
     reimbursements: reimb,
     overdraft,
     forecast,
+    cash_summary: cashSummary,
     attention,
     yearly_without_month: yearlyWithoutMonth,
   };

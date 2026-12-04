@@ -5,6 +5,7 @@ import { api, qs, type FlowItem, type Overview } from '../api';
 import { Badge, Empty, ErrorBox, Loading, Panel } from '../components';
 import { brl, dateBR, monthLabel, monthShort } from '../format';
 import { ChecksPanel } from '../Checks';
+import { ReservePanel } from '../Reserve';
 import { ComparePanel, OutlookPanel, SubscriptionsPanel, SummaryPanel } from '../Insights';
 import { MarkPaid } from '../MarkPaid';
 
@@ -32,10 +33,59 @@ function FlowRow({ item, onPay, month }: { item: FlowItem; onPay: (i: FlowItem) 
   );
 }
 
+/** Dinheiro que sai e quanto precisa vir da reserva. Visão de caixa: as faturas entram pelo valor delas. */
+function CashSummary({ s, month }: { s: Overview['cash_summary']; month: string }) {
+  const short = s.shortfall_cents;
+  const withReimb = s.shortfall_with_reimbursements_cents;
+  return (
+    <Panel title={`Dinheiro de ${monthLabel(month)}: quanto sai e quanto tirar da reserva`}>
+      <ul className="kv">
+        <li>
+          <span>Contas fixas e da conta ({s.accounts.count})<br /><small className="muted">já pago {brl(s.accounts.paid_cents)} · falta pagar {brl(s.accounts.pending_cents)}</small></span>
+          <strong>{brl(s.accounts.total_cents)}</strong>
+        </li>
+        <li>
+          <span>Faturas dos cartões que vencem no mês ({s.cards.count})<br /><small className="muted">já pago {brl(s.cards.paid_cents)} · falta pagar {brl(s.cards.pending_cents)}</small></span>
+          <strong>{brl(s.cards.total_cents)}</strong>
+        </li>
+        {s.cards.items.map((c, i) => (
+          <li key={i} className="muted small">
+            <span>↳ {c.label}{c.date ? ` · ${dateBR(c.date)}` : ''}{c.status === 'paid' ? ' · paga' : ''}{c.estimated ? ' · estimada' : ''}</span>
+            <span>{c.estimated ? '≈ ' : ''}{brl(c.amount_cents)}</span>
+          </li>
+        ))}
+        <li className="total-row"><span><strong>Total que sai da conta</strong></span><strong>{brl(s.outflows_cents)}</strong></li>
+        <li>
+          <span>Entra: salário líquido{s.inflows_estimated ? ' (estimado)' : ''}</span>
+          <strong>− {brl(s.inflows_cents)}</strong>
+        </li>
+        <li className="total-row">
+          <span><strong>{short > 0 ? 'Falta cobrir com a reserva' : 'Sobra no mês'}</strong></span>
+          <strong className={short > 0 ? 'neg' : ''}>{brl(short > 0 ? short : s.result_cents)}</strong>
+        </li>
+      </ul>
+      {short > 0 && s.reimbursements_pending_cents > 0 && (
+        <p className="muted small">
+          Se os reembolsos pendentes deste mês chegarem ({brl(s.reimbursements_pending_cents)}), a retirada cai para <strong>{brl(withReimb)}</strong>.
+        </p>
+      )}
+      <p className="muted small">
+        A conta considera só o que entra e sai neste mês; não conta saldo que já estava na conta antes. Se a conta está no cheque especial,
+        o que já saiu a mais está incluído acima. Juros do cheque especial até você repor o dinheiro ficam por fora.
+        Isto é diferente do <em>custo do mês</em> abaixo: o custo conta as compras do cartão na data da compra, e aqui contam as faturas que você paga agora.
+      </p>
+    </Panel>
+  );
+}
+
 function CostBreakdown({ spending }: { spending: Overview['spending'] }) {
   const { breakdown, excluded } = spending;
   if (breakdown.length === 0 && excluded.length === 0) return null;
   const sum = breakdown.reduce((a, b) => a + b.total_cents, 0);
+  // Dois grandes grupos para ler de relance: contas (fixas e da conta) e cartões (compras e parcelas).
+  const groupSum = (keys: string[]) => breakdown.filter((b) => keys.includes(b.key)).reduce((a, b) => a + b.total_cents, 0);
+  const accountsCost = groupSum(['recurring', 'account']);
+  const cardsCost = groupSum(['card', 'installment']);
   return (
     <Panel title="Como chegamos no custo do mês">
       <details className="cost-details" open={spending.total_mine_cents > 0}>
@@ -58,7 +108,10 @@ function CostBreakdown({ spending }: { spending: Overview['spending'] }) {
               </li>
             ))}
             <li className="row total-row">
-              <div className="row-main"><strong>Custo total do mês</strong></div>
+              <div className="row-main">
+                <strong>Custo total do mês</strong>
+                <div className="row-sub">contas {brl(accountsCost)} + cartões (compras e parcelas) {brl(cardsCost)}</div>
+              </div>
               <div className="row-amount"><strong>{brl(sum)}</strong></div>
             </li>
           </ul>
@@ -85,6 +138,55 @@ function CostBreakdown({ spending }: { spending: Overview['spending'] }) {
   );
 }
 
+/**
+ * As quatro respostas do mês, cada uma com a sua pergunta. Custo e caixa são coisas diferentes:
+ * o custo conta a compra do cartão no dia em que foi feita; o caixa conta o que sai da conta (a fatura, no vencimento).
+ */
+function MonthAnswers({ o }: { o: Overview }) {
+  const c = o.cash_summary;
+  const short = c.shortfall_cents;
+  const hasShared = o.spending.realized_total_cents !== o.spending.realized_mine_cents;
+  const estimated = o.income.items.some((i) => i.estimated);
+  return (
+    <div className="kpis">
+      <div className="kpi">
+        <span className="kpi-label">1 · Quanto o mês custa (meu custo)</span>
+        <strong className="kpi-value">{brl(o.spending.total_mine_cents)}</strong>
+        <span className="kpi-sub">
+          Minha parte do que consumi: compras do cartão na data da compra, contas e parcelas.
+          Já gasto {brl(o.spending.realized_mine_cents)} · ainda previsto {brl(o.spending.planned_mine_cents)}
+          {o.spending.estimated_count > 0 && ` · ${o.spending.estimated_count} estimado${o.spending.estimated_count > 1 ? 's' : ''}`}
+          {hasShared && ` · total pago pelas contas ${brl(o.spending.realized_total_cents)}`}
+        </span>
+      </div>
+      <div className="kpi">
+        <span className="kpi-label">2 · Quanto sai da conta no mês</span>
+        <strong className="kpi-value">{brl(c.outflows_cents)}</strong>
+        <span className="kpi-sub">
+          Contas {brl(c.accounts.total_cents)} + faturas que vencem no mês {brl(c.cards.total_cents)}.
+          Já saiu {brl(c.accounts.paid_cents + c.cards.paid_cents)} · falta sair {brl(c.accounts.pending_cents + c.cards.pending_cents)}
+        </span>
+      </div>
+      <div className="kpi">
+        <span className="kpi-label">3 · Quanto entra (salário líquido)</span>
+        <strong className="kpi-value">{brl(c.inflows_cents)}</strong>
+        <span className="kpi-sub">
+          Bruto {brl(o.income.gross_cents)} − descontos {brl(o.income.deductions_cents)}{estimated ? ' (estimado)' : ''}
+          {o.income.received_net_cents > 0 && ` · já recebido ${brl(o.income.received_net_cents)}`}
+        </span>
+      </div>
+      <div className={`kpi ${short > 0 ? 'negative' : 'positive'}`}>
+        <span className="kpi-label">4 · {short > 0 ? 'Falta cobrir com a reserva' : 'Sobra no mês'}</span>
+        <strong className="kpi-value">{brl(short > 0 ? short : c.result_cents)}</strong>
+        <span className="kpi-sub">
+          Sai da conta − entra.
+          {short > 0 && c.reimbursements_pending_cents > 0 && ` Se os reembolsos pendentes (${brl(c.reimbursements_pending_cents)}) chegarem: ${brl(c.shortfall_with_reimbursements_cents)}.`}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 export default function OverviewPage({ month }: { month: string }) {
   const q = useQuery({ queryKey: ['overview', month], queryFn: () => api.get<Overview>(`/overview${qs({ month })}`) });
   const [paying, setPaying] = useState<{ id: number; label: string; amount: number; income?: boolean } | null>(null);
@@ -95,7 +197,6 @@ export default function OverviewPage({ month }: { month: string }) {
   const pending = o.cash.items.filter((i) => i.status === 'pending');
   const paid = o.cash.items.filter((i) => i.status === 'paid');
   const maxCat = Math.max(1, ...o.spending.by_category.map((c) => c.used_cents));
-  const hasShared = o.spending.realized_total_cents !== o.spending.realized_mine_cents;
 
   return (
     <div className="stack">
@@ -110,53 +211,16 @@ export default function OverviewPage({ month }: { month: string }) {
         </div>
       )}
 
-      <OutlookPanel />
-      <ChecksPanel month={month} />
+      <MonthAnswers o={o} />
 
-      <div className="kpis">
-        <div className="kpi">
-          <span className="kpi-label">Custo total do mês (minha parte)</span>
-          <strong className="kpi-value">{brl(o.spending.total_mine_cents)}</strong>
-          <span className="kpi-sub">
-            Já gasto {brl(o.spending.realized_mine_cents)} · ainda previsto {brl(o.spending.planned_mine_cents)}
-            {o.spending.estimated_count > 0 && ` · ${o.spending.estimated_count} estimado${o.spending.estimated_count > 1 ? 's' : ''}`}
-            {hasShared && ` · total pago pelas contas ${brl(o.spending.realized_total_cents)}`}
-          </span>
-        </div>
-        <div className="kpi">
-          <span className="kpi-label">Ainda vai sair da conta (caixa)</span>
-          <strong className="kpi-value">{brl(o.cash.pending_cents)}</strong>
-          <span className="kpi-sub">{pending.length} {pending.length === 1 ? 'item pendente' : 'itens pendentes'} · já saiu {brl(o.cash.paid_cents)}</span>
-        </div>
-        <div className="kpi">
-          <span className="kpi-label">Salário líquido do mês</span>
-          <strong className="kpi-value">{brl(o.income.net_cents)}</strong>
-          <span className="kpi-sub">Bruto {brl(o.income.gross_cents)} − descontos {brl(o.income.deductions_cents)}{o.income.items.some((i) => i.estimated) ? ' (estimado)' : ''}</span>
-        </div>
-        <div className={`kpi ${(f.projected_balance_cents ?? f.month_result_cents) < 0 ? 'negative' : 'positive'}`}>
-          <span className="kpi-label">{f.projected_balance_cents !== null ? 'Saldo previsto ao fim do mês' : 'Sobra prevista do mês'}</span>
-          <strong className="kpi-value">{brl(f.projected_balance_cents ?? f.month_result_cents)}</strong>
-          <span className="kpi-sub">
-            {f.projected_balance_cents !== null
-              ? `Saldo informado ${brl(f.current_balance_cents)}${f.balance_date ? ` em ${dateBR(f.balance_date)}` : ''} + entradas − saídas pendentes`
-              : f.is_current_month
-                ? 'Entradas − saídas do mês. Informe o saldo das contas (Configurações) para ver o saldo.'
-                : 'Entradas − saídas do mês (sem saldo, pois não é o mês atual).'}
-            {(f.has_estimates || f.has_unconfirmed_dates) && ' · inclui estimativas'}
-          </span>
-        </div>
-      </div>
+      <ReservePanel />
+
+      <CashSummary s={o.cash_summary} month={month} />
 
       <CostBreakdown spending={o.spending} />
 
-      {f.pending_outflows_cents > 0 && o.reimbursements.pending_month_cents > 0 && (
-        <p className="muted small">
-          Se todos os reembolsos pendentes deste mês chegarem ({brl(o.reimbursements.pending_month_cents)}),{' '}
-          {f.projected_with_reimbursements_cents !== null
-            ? <>o saldo previsto sobe para <strong>{brl(f.projected_with_reimbursements_cents)}</strong>.</>
-            : <>a sobra do mês vai para <strong>{brl(f.month_result_with_reimbursements_cents)}</strong>.</>}
-        </p>
-      )}
+      <OutlookPanel />
+      <ChecksPanel month={month} />
 
       {o.attention.length > 0 && (
         <Panel title="Pendências para revisar">
