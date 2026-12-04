@@ -14,8 +14,18 @@ const agg = (today: string) => `
 
 export const MAX_OUTLOOK_MONTHS = 6;
 
+export type MonthOverview = Awaited<ReturnType<typeof buildOverview>>;
+
 /** Quanto vai sair da conta em cada um dos próximos meses, com a estimativa das faturas ao fechar. */
 export async function loadOutlook(from: string, months: number, today: string = todayISO()): Promise<{ from: string; months: OutlookMonth[] }> {
+  const { overviews: _overviews, ...outlook } = await computeOutlook(from, months, today);
+  return outlook;
+}
+
+/** Igual a `loadOutlook`, mas devolve também a visão de cada mês já calculada (a reserva usa as entradas). */
+export async function computeOutlook(
+  from: string, months: number, today: string = todayISO(),
+): Promise<{ from: string; months: OutlookMonth[]; overviews: MonthOverview[] }> {
   const list = Array.from({ length: months }, (_, i) => addMonths(from, i));
   const start = monthBounds(list[0]).start;
   const end = monthBounds(list[list.length - 1]).end;
@@ -53,6 +63,7 @@ export async function loadOutlook(from: string, months: number, today: string = 
   const invoices = due.rows as InvoiceAgg[];
   return {
     from,
+    overviews,
     months: list.map((month, idx) => {
       const ov = overviews[idx];
       const estimates = invoices

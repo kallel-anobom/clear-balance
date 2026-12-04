@@ -267,6 +267,32 @@ function LimitPanel() {
   );
 }
 
+function ReserveFloorPanel() {
+  const refresh = useRefresh();
+  const settings = useQuery({ queryKey: ['settings'], queryFn: () => api.get<AppSettings>('/settings') });
+  const saved = settings.data?.reserve_floor_cents ?? null;
+  const [v, setV] = useState<number | null | undefined>(undefined);
+  const value = v === undefined ? saved : v;
+  const save = useMutation({
+    mutationFn: (cents: number | null) => api.put('/settings', { reserve_floor_cents: cents }),
+    onSuccess: () => { setV(undefined); refresh(); },
+  });
+  return (
+    <Panel title="Piso da reserva de emergência">
+      <p className="muted small">
+        Defina o valor mínimo que a reserva não deve ultrapassar para baixo (por exemplo, 3 meses de custo). Na <strong>Visão do mês</strong>, o painel da reserva avisa
+        em que mês o dinheiro chega a esse piso. Não bloqueia nada. Para o painel contar a reserva, mude o tipo da conta onde ela está para <strong>Poupança</strong> ou <strong>Investimento</strong>.
+      </p>
+      <div className="inline-form">
+        <MoneyField label="Piso da reserva" value={value} onChange={setV} />
+        <button className="btn primary" disabled={v === undefined || v === null || save.isPending} onClick={() => v != null && save.mutate(v)}>Salvar</button>
+        {saved !== null && <button className="btn" disabled={save.isPending} onClick={() => save.mutate(null)}>Remover piso</button>}
+      </div>
+      <ErrorBox error={save.error} />
+    </Panel>
+  );
+}
+
 export default function SettingsPage() {
   const { accounts } = useLookups();
   const refresh = useRefresh();
@@ -347,6 +373,7 @@ export default function SettingsPage() {
       </Panel>
 
       <LimitPanel />
+      <ReserveFloorPanel />
 
       <BudgetPanel />
 

@@ -257,7 +257,7 @@ export interface AiSettings { enabled: boolean; available: boolean; month: strin
 export interface MonthSummary {
   month: string; model: string; resumo: string; destaques: string[]; sugestoes: string[]; facts: { label: string; value: string }[];
 }
-export interface AppSettings { own_transfer_names: string[]; monthly_limit_cents: number | null; ai: AiSettings }
+export interface AppSettings { own_transfer_names: string[]; monthly_limit_cents: number | null; reserve_floor_cents: number | null; ai: AiSettings }
 
 export interface ApplyResult {
   dry_run: boolean; total_uncategorized: number; matched: number; updated: number;
@@ -279,4 +279,14 @@ export interface PreviewResponse {
     stats?: { lines: number; lines_with_money: number; date_headers: number; reader: 'classic' | 'app' | 'ai' };
   };
   rows: PreviewRow[];
+}
+
+export interface ReserveMonth {
+  month: string; is_current: boolean; outflow_cents: number; inflow_cents: number; inflow_carried: boolean;
+  result_cents: number; balance_cents: number; level: 'ok' | 'warn' | 'bad'; has_estimates: boolean;
+}
+export interface ReserveResponse {
+  from: string; has_balance: boolean; reserve_cents: number | null; other_cents: number | null; total_cents: number | null;
+  floor_cents: number | null; months: ReserveMonth[]; first_below_floor: string | null; first_negative: string | null;
+  avg_gap_cents: number; runway_months: number | null; runway_ends_in: string | null; level: 'unknown' | 'ok' | 'warn' | 'bad';
 }

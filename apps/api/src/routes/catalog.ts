@@ -98,7 +98,7 @@ export async function catalogRoutes(app: FastifyInstance) {
   app.get('/settings', async () => {
     const { rows } = await pool.query('select key, value from settings');
     const s = Object.fromEntries(rows.map((r) => [r.key, r.value]));
-    return { own_transfer_names: s.own_transfer_names ?? [], monthly_limit_cents: s.monthly_limit_cents ?? null, ai: await getAiState(pool) };
+    return { own_transfer_names: s.own_transfer_names ?? [], monthly_limit_cents: s.monthly_limit_cents ?? null, reserve_floor_cents: s.reserve_floor_cents ?? null, ai: await getAiState(pool) };
   });
   app.put('/settings', async (req) => {
     const b = z.object({
@@ -106,6 +106,8 @@ export async function catalogRoutes(app: FastifyInstance) {
       ai_enabled: z.boolean().optional(),
       // Limite de saída do mês (ex.: o salário líquido). null remove. Só alimenta o alerta da Conferência.
       monthly_limit_cents: z.number().int().positive().max(10_000_000_000).nullable().optional(),
+      // Piso da reserva de emergência: abaixo dele o painel da reserva avisa. null remove. Não bloqueia nada.
+      reserve_floor_cents: z.number().int().positive().max(10_000_000_000).nullable().optional(),
     }).parse(req.body);
     if (b.own_transfer_names) {
       await pool.query(
@@ -120,6 +122,14 @@ export async function catalogRoutes(app: FastifyInstance) {
         `insert into settings (key, value) values ('monthly_limit_cents', $1)
          on conflict (key) do update set value = excluded.value`,
         [JSON.stringify(b.monthly_limit_cents)],
+      );
+    }
+    if (b.reserve_floor_cents === null) await pool.query(`delete from settings where key = 'reserve_floor_cents'`);
+    else if (b.reserve_floor_cents !== undefined) {
+      await pool.query(
+        `insert into settings (key, value) values ('reserve_floor_cents', $1)
+         on conflict (key) do update set value = excluded.value`,
+        [JSON.stringify(b.reserve_floor_cents)],
       );
     }
     if (b.ai_enabled !== undefined) await setAiEnabled(pool, b.ai_enabled);

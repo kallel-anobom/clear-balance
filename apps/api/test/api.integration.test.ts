@@ -767,6 +767,43 @@ describe.skipIf(!available)('API + PostgreSQL', () => {
     });
   });
 
+  describe('reserva de emergência', () => {
+    type Row = Record<string, any>;
+    const reserve = async () => (await json('GET', '/overview/reserve')).body as Row;
+
+    it('soma só poupança e investimento como reserva, projeta 6 meses e guarda o piso', async () => {
+      const before = await reserve();
+      const acc = await json('POST', '/accounts', { name: 'Reserva Teste', kind: 'savings', balance_cents: 500000, balance_date: '2026-11-19' });
+      expect(acc.status).toBe(201);
+
+      const r = await reserve();
+      expect(r.has_balance).toBe(true);
+      expect(r.reserve_cents).toBe((before.reserve_cents ?? 0) + 500000);
+      expect(r.total_cents).toBe((before.total_cents ?? 0) + 500000);
+      expect(r.months).toHaveLength(6);
+      expect(r.months[0]).toMatchObject({ is_current: true, inflow_carried: false });
+      expect((r.months as Row[]).slice(1).every((m) => !m.is_current)).toBe(true);
+      // Cada mês parte do saldo do anterior: saldo = anterior + entradas − saídas.
+      let running = r.total_cents as number;
+      for (const m of r.months as Row[]) {
+        running += m.inflow_cents - m.outflow_cents;
+        expect(m.balance_cents).toBe(running);
+      }
+
+      // Piso: valida, guarda, devolve e remove.
+      expect((await json('PUT', '/settings', { reserve_floor_cents: 0 })).status).toBe(400);
+      expect((await json('PUT', '/settings', { reserve_floor_cents: 300000 })).status).toBe(200);
+      expect((await json('GET', '/settings')).body.reserve_floor_cents).toBe(300000);
+      expect((await reserve()).floor_cents).toBe(300000);
+      expect((await json('PUT', '/settings', { reserve_floor_cents: null })).status).toBe(200);
+      expect((await json('GET', '/settings')).body.reserve_floor_cents).toBeNull();
+      expect((await reserve()).floor_cents).toBeNull();
+
+      expect((await json('DELETE', `/accounts/${acc.body.id}`)).status).toBe(204);
+      expect((await reserve()).reserve_cents).toBe(before.reserve_cents);
+    });
+  });
+
   describe('orçamento, comparação e assinaturas', () => {
     type Row = Record<string, any>;
     let accountId: number;
