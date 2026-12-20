@@ -38,7 +38,6 @@ export function BalanceChart({ months, floor, compact }: { months: ChartMonth[];
         {floor !== null && (
           <>
             <line x1="0" x2={W} y1={y(floor)} y2={y(floor)} className="chart-floor" />
-            {!compact && <text x={W - 4} y={y(floor) - 4} textAnchor="end" className="chart-note">piso {brlShort(floor)}</text>}
           </>
         )}
         {months.map((m, i) => {

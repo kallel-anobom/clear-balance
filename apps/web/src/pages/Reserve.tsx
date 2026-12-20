@@ -8,6 +8,7 @@ import { useLookups, useRefresh } from '../hooks';
 import { BalanceChart, useReserve } from '../Reserve';
 import { avgOutflow, coverageMonths, GOAL_MONTHS, sentence, simulate } from '../reserveCalc';
 import { Light, Section } from '../ui';
+import { TrendPanel } from '../Trend';
 
 const KINDS: Record<Account['kind'], string> = { checking: 'Conta corrente', savings: 'Poupança', cash: 'Dinheiro', investment: 'Investimento' };
 const TONE_ALERT = { ok: 'good', warn: 'warn', bad: 'bad' } as const;
@@ -191,7 +192,7 @@ export default function ReservePage() {
           <span><i className="dot ok" /> folga</span>
           <span><i className="dot warn" /> abaixo do piso</span>
           <span><i className="dot bad" /> zerou</span>
-          {r.floor_cents !== null && <span><i className="dash" /> piso de segurança</span>}
+          {r.floor_cents !== null && <span><i className="dash" /> piso de segurança ({brl(r.floor_cents)})</span>}
         </div>
         <p className="muted small">
           Cada barra é o saldo total (reserva + contas) ao fim do mês, depois de somar o que entra e tirar o que sai.
@@ -199,6 +200,8 @@ export default function ReservePage() {
           {carried && ' Meses sem salário lançado repetem o último salário.'}
         </p>
       </Panel>
+
+      <TrendPanel />
 
       <WhatIf r={r} />
 

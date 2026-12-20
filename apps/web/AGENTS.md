@@ -11,6 +11,8 @@ src/api.ts              cliente HTTP (api.get/post/put/patch/del/upload) e os TI
 src/hooks.ts            useMonth (mês na URL ?mes=AAAA-MM), useLookups, useRefresh
 src/components.tsx      Panel, Badge, Field, MoneyField, Modal, Empty, Loading, ErrorBox
 src/ui.tsx              Section (bloco recolhido que só carrega ao abrir) e Light (semáforo)
+src/Plan.tsx            cartão "Quanto tirar da reserva" (cenários, máximo por dia, datas de fechamento) e os lembretes de fatura
+src/Trend.tsx           gráfico Entra × sai mês a mês (SVG puro), usado na Visão do mês e em /reserva
 src/Reserve.tsx         cartão da reserva e gráfico de barras (SVG puro); reserveCalc.ts tem a simulação "E se...?"
 src/format.ts           brl, dateBR, monthLabel, addMonths, parseMoneyInput
 src/Insights.tsx        comparação, assinaturas e resumo do mês com IA

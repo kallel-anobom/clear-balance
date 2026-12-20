@@ -6,6 +6,8 @@ import { Badge, Empty, ErrorBox, Loading, Panel } from '../components';
 import { brl, dateBR, monthLabel, monthShort } from '../format';
 import { ChecksPanel } from '../Checks';
 import { ReserveCard, useReserve } from '../Reserve';
+import { WithdrawalCard } from '../Plan';
+import { TrendPanel } from '../Trend';
 import { sentence, simulate } from '../reserveCalc';
 import { Light, Section } from '../ui';
 import { ComparePanel, OutlookPanel, SubscriptionsPanel, SummaryPanel } from '../Insights';
@@ -383,6 +385,8 @@ export default function OverviewPage({ month }: { month: string }) {
       <BigThree o={o} />
       <WhyDifferent />
 
+      <WithdrawalCard month={month} />
+
       <div className="grid2">
         <FlowBars o={o} />
         <ReserveCard />
@@ -433,6 +437,10 @@ export default function OverviewPage({ month }: { month: string }) {
 
         <Section title="Reembolsos e cheque especial" summary={`${brl(o.reimbursements.pending_all_cents)} a receber`}>
           <ReimbursementsPanels o={o} />
+        </Section>
+
+        <Section title="Entra × sai mês a mês" summary="renda contra o que sai da conta">
+          <TrendPanel />
         </Section>
 
         <Section title="Quanto vou pagar nos próximos meses" summary="previsão de saídas">

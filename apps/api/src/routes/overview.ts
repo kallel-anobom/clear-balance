@@ -6,8 +6,10 @@ import { AiError } from '../importer/anthropic.js';
 import { MONTH_RE, monthOf, todayISO } from '../lib.js';
 import { countAiCall, getAiState } from '../services/ai.js';
 import { loadChecks } from '../services/checksData.js';
-import { loadOutlook, MAX_OUTLOOK_MONTHS } from '../services/outlookData.js';
+import { computeOutlook, loadOutlook, MAX_OUTLOOK_MONTHS } from '../services/outlookData.js';
 import { loadReserve } from '../services/reserveData.js';
+import { buildReminders, computeWithdrawalPlan } from '../services/plan.js';
+import { loadTrend, TREND_MAX_BACK } from '../services/trend.js';
 import { loadReport } from '../services/reportData.js';
 import { buildOverview, loadComparison } from '../services/overviewData.js';
 import { buildFacts, writeSummary } from '../services/summary.js';
@@ -43,6 +45,29 @@ export async function overviewRoutes(app: FastifyInstance) {
 
   // Reserva de emergência: saldo, piso e até quando o dinheiro aguenta o ritmo de saída (próximos 6 meses).
   app.get('/overview/reserve', async () => loadReserve());
+
+  // Quanto tirar da reserva no mês: o que já é certo, o que ainda depende do gasto no cartão até o fechamento e
+  // os lembretes de faturas para enviar. Só vale para o mês atual e o seguinte (a previsão das faturas não vai além).
+  app.get<{ Querystring: { month?: string } }>('/overview/withdrawal-plan', async (req) => {
+    const month = monthOrFail(req.query.month);
+    const today = todayISO();
+    const cur = monthOf(today);
+    const out = await computeOutlook(cur, 2, today);
+    const idx = out.months.findIndex((m) => m.month === month);
+    const result = idx >= 0 ? out.overviews[idx].cash_summary.result_cents : 0;
+    const plan = computeWithdrawalPlan({
+      month, today, has_plan: idx >= 0, result_cents: result, invoices: idx >= 0 ? out.months[idx].invoices : [],
+    });
+    const reminders = buildReminders(out.months.flatMap((m) => m.invoices), today);
+    return { ...plan, reminders };
+  });
+
+  // Entra × sai mês a mês: meses passados (lançamentos) e futuros (mesma previsão da reserva).
+  app.get<{ Querystring: { back?: string } }>('/overview/trend', async (req) => {
+    const back = req.query.back === undefined ? 3 : Number(req.query.back);
+    if (!Number.isInteger(back) || back < 0 || back > TREND_MAX_BACK) throw badRequest(`Informe de 0 a ${TREND_MAX_BACK} meses para trás.`);
+    return loadTrend(back);
+  });
 
   // Resumo do mês escrito por IA (opcional, só ao clicar). A IA recebe apenas agregados já calculados aqui;
   // o texto é descartado se citar qualquer número que não esteja nesses agregados.

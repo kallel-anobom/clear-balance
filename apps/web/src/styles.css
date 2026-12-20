@@ -315,3 +315,27 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px s
   .flow-row { grid-template-columns: 44px 1fr; }
   .flow-val { grid-column: 1 / -1; text-align: right; }
 }
+
+/* Quanto tirar da reserva */
+.stack.tight { gap: 0.5rem; margin-bottom: 0.75rem; }
+.plan-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0.6rem; margin: 0.25rem 0 1rem; }
+.plan-option { display: flex; flex-direction: column; gap: 0.15rem; text-align: left; padding: 0.7rem 0.85rem; border: 2px solid var(--line); border-radius: 12px; background: var(--surface); cursor: pointer; font: inherit; color: inherit; }
+.plan-option:hover { border-color: #9db3c8; }
+.plan-option.active { border-color: var(--primary); background: #f3f8fd; }
+.plan-option-title { font-weight: 600; }
+.plan-option-value { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.plan-option-hint { font-size: 0.8rem; color: #667584; }
+.plan-result { display: flex; flex-direction: column; gap: 0.15rem; margin-bottom: 0.75rem; }
+.plan-daily { margin: 0 0 0.5rem; }
+
+/* Entra × sai */
+.trend-in { fill: #22a05a; }
+.trend-out { fill: #e07a2f; }
+.dot.in { background: #22a05a; }
+.dot.out { background: #e07a2f; }
+.chart-split { stroke: #9aa7b3; stroke-width: 1; stroke-dasharray: 3 4; }
+.chart-label.strong { font-weight: 700; fill: #33414f; }
+.pos { color: #0f6b3a; }
+.trend-headline { margin: 0 0 0.75rem; font-size: 1.02rem; }
+.trend-rows { margin-top: 0.75rem; }
+.chart-val.small { font-size: 10px; }
