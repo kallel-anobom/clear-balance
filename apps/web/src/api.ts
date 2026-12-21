@@ -290,3 +290,31 @@ export interface ReserveResponse {
   floor_cents: number | null; months: ReserveMonth[]; first_below_floor: string | null; first_negative: string | null;
   avg_gap_cents: number; runway_months: number | null; runway_ends_in: string | null; level: 'unknown' | 'ok' | 'warn' | 'bad';
 }
+
+export interface ClosingCard {
+  invoice_id: number | null; card_id: number; card_name: string; due_date: string; closing_date: string | null;
+  days_to_closing: number | null; state: 'confirmed' | 'open' | 'closed_unconfirmed'; committed_cents: number; estimated_cents: number;
+}
+export interface PlanScenario { pct: number; extra_cents: number; need_cents: number; per_day_cents: number }
+export interface Reminder {
+  invoice_id: number | null; card_name: string; closing_date: string; due_date: string; kind: 'send_now' | 'soon';
+  days_to_closing: number | null; days_since_closing: number | null;
+}
+export interface WithdrawalPlanResponse {
+  has_plan: boolean; month: string; today: string; certain_cents: number; surplus_cents: number; extra_normal_cents: number;
+  spend_days: number; last_closing_date: string | null; scenarios: PlanScenario[]; cards: ClosingCard[]; reminders: Reminder[];
+}
+
+export interface TrendMonth {
+  month: string; kind: 'real' | 'forecast'; is_current: boolean; income_cents: number; outflow_cents: number; gap_cents: number;
+  cost_mine_cents: number | null; has_estimates: boolean;
+}
+export interface TrendResponse { from: string; months: TrendMonth[] }
+
+export interface HoleItem { label: string; amount_cents: number; pct_of_income: number | null }
+export interface HoleResponse {
+  has_data: boolean; month: string; income_cents: number; income_estimated: boolean;
+  accounts_cents: number; accounts_items: HoleItem[]; cards_paid_cents: number;
+  card_installments_cents: number; card_purchases_cents: number; room_cents: number; result_cents: number;
+  extra_expected_cents: number; expected_result_cents: number; committed_pct: number | null;
+}

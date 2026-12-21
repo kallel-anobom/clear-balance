@@ -834,6 +834,79 @@ describe.skipIf(!available)('API + PostgreSQL', () => {
     });
   });
 
+  describe('plano de retirada da reserva e tendência entra × sai', () => {
+    type Row = Record<string, any>;
+    const plan = async (month: string) => await json('GET', `/overview/withdrawal-plan?month=${month}`);
+
+    it('valida o mês e só monta plano para o mês atual e o seguinte', async () => {
+      expect((await plan('xx')).status).toBe(400);
+      const old = (await plan('2020-01')).body as Row;
+      expect(old).toMatchObject({ has_plan: false, certain_cents: 0, extra_normal_cents: 0, cards: [] });
+      expect(old.scenarios).toHaveLength(5);
+    });
+
+    it('o cenário de 0% é o que já é certo, e o de 100% soma o que ainda deve entrar nas faturas abertas', async () => {
+      const p = (await plan('2026-12')).body as Row;
+      expect(p.has_plan).toBe(true);
+      const by = Object.fromEntries((p.scenarios as Row[]).map((s) => [s.pct, s]));
+      expect(by[0]).toMatchObject({ extra_cents: 0, need_cents: p.certain_cents });
+      expect(by[100].extra_cents).toBe(p.extra_normal_cents);
+      expect(by[100].need_cents).toBe(p.certain_cents + p.extra_normal_cents);
+      const needs = (p.scenarios as Row[]).map((s) => s.need_cents as number);
+      expect([...needs].sort((a, b) => a - b)).toEqual(needs);
+      // O total certo bate com a visão do mês (o que sai menos o que entra).
+      const ov = (await json('GET', '/overview?month=2026-12')).body as Row;
+      expect(p.certain_cents).toBe(ov.cash_summary.shortfall_cents);
+      for (const c of p.cards as Row[]) expect(['confirmed', 'open', 'closed_unconfirmed']).toContain(c.state);
+      expect(Array.isArray(p.reminders)).toBe(true);
+    });
+
+    it('onde está o buraco: a escada bate com o caixa do mês e só existe para o mês atual e o seguinte', async () => {
+      expect((await json('GET', '/overview/hole?month=xx')).status).toBe(400);
+      const old = (await json('GET', '/overview/hole?month=2020-01')).body as Row;
+      expect(old).toMatchObject({ has_data: false, accounts_cents: 0, result_cents: 0 });
+      const h = (await json('GET', '/overview/hole?month=2026-12')).body as Row;
+      expect(h.has_data).toBe(true);
+      expect(h.room_cents).toBe(h.income_cents - h.accounts_cents - h.cards_paid_cents - h.card_installments_cents);
+      expect(h.result_cents).toBe(h.room_cents - h.card_purchases_cents);
+      expect(h.expected_result_cents).toBe(h.result_cents - h.extra_expected_cents);
+      // O resultado é o mesmo "falta cobrir / sobra" da Visão do mês.
+      const ov = (await json('GET', '/overview?month=2026-12')).body as Row;
+      expect(h.result_cents).toBe(ov.cash_summary.result_cents);
+      const items = (h.accounts_items as Row[]).map((i) => i.amount_cents as number);
+      expect([...items].sort((a, b) => b - a)).toEqual(items);
+    });
+
+    it('tendência: meses passados (real) e futuros (previsão), com entra − sai = diferença', async () => {
+      expect((await json('GET', '/overview/trend?back=9')).status).toBe(400);
+      expect((await json('GET', '/overview/trend?back=x')).status).toBe(400);
+      // Dados próprios do teste: uma conta com saldo (a previsão só existe com saldo) e um salário no mês atual.
+      const acc = await json('POST', '/accounts', { name: 'Tendência Teste', kind: 'savings', balance_cents: 900000, balance_date: '2026-11-19' });
+      const pay = await json('POST', '/transactions', {
+        type: 'income', description: 'SALARIO TENDENCIA', account_id: acc.body.id, occurred_on: '2026-11-18', total_cents: 700000, status: 'paid',
+      });
+      expect(pay.status).toBe(201);
+
+      const t = (await json('GET', '/overview/trend?back=2')).body as { from: string; months: Row[] };
+      expect(t.months.filter((m) => m.is_current)).toHaveLength(1);
+      expect(t.months.filter((m) => m.kind === 'forecast')).toHaveLength(5);
+      const cur = t.months.find((m) => m.is_current) as Row;
+      expect(cur).toMatchObject({ kind: 'real', month: '2026-11' });
+      expect(cur.income_cents).toBeGreaterThanOrEqual(700000);
+      const kinds = t.months.map((m) => m.kind);
+      expect(kinds.lastIndexOf('real')).toBeLessThan(kinds.indexOf('forecast'));
+      for (const m of t.months) {
+        expect(m.gap_cents).toBe(m.income_cents - m.outflow_cents);
+        expect(m.kind === 'forecast' ? m.cost_mine_cents === null : typeof m.cost_mine_cents === 'number').toBe(true);
+      }
+      const months = t.months.map((m) => m.month);
+      expect([...months].sort()).toEqual(months);
+
+      expect((await json('DELETE', `/transactions/${pay.body.id}`)).status).toBe(204);
+      expect((await json('DELETE', `/accounts/${acc.body.id}`)).status).toBe(204);
+    });
+  });
+
   describe('orçamento, comparação e assinaturas', () => {
     type Row = Record<string, any>;
     let accountId: number;
