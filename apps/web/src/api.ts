@@ -310,3 +310,11 @@ export interface TrendMonth {
   cost_mine_cents: number | null; has_estimates: boolean;
 }
 export interface TrendResponse { from: string; months: TrendMonth[] }
+
+export interface HoleItem { label: string; amount_cents: number; pct_of_income: number | null }
+export interface HoleResponse {
+  has_data: boolean; month: string; income_cents: number; income_estimated: boolean;
+  accounts_cents: number; accounts_items: HoleItem[]; cards_paid_cents: number;
+  card_installments_cents: number; card_purchases_cents: number; room_cents: number; result_cents: number;
+  extra_expected_cents: number; expected_result_cents: number; committed_pct: number | null;
+}

@@ -861,6 +861,22 @@ describe.skipIf(!available)('API + PostgreSQL', () => {
       expect(Array.isArray(p.reminders)).toBe(true);
     });
 
+    it('onde está o buraco: a escada bate com o caixa do mês e só existe para o mês atual e o seguinte', async () => {
+      expect((await json('GET', '/overview/hole?month=xx')).status).toBe(400);
+      const old = (await json('GET', '/overview/hole?month=2020-01')).body as Row;
+      expect(old).toMatchObject({ has_data: false, accounts_cents: 0, result_cents: 0 });
+      const h = (await json('GET', '/overview/hole?month=2026-12')).body as Row;
+      expect(h.has_data).toBe(true);
+      expect(h.room_cents).toBe(h.income_cents - h.accounts_cents - h.cards_paid_cents - h.card_installments_cents);
+      expect(h.result_cents).toBe(h.room_cents - h.card_purchases_cents);
+      expect(h.expected_result_cents).toBe(h.result_cents - h.extra_expected_cents);
+      // O resultado é o mesmo "falta cobrir / sobra" da Visão do mês.
+      const ov = (await json('GET', '/overview?month=2026-12')).body as Row;
+      expect(h.result_cents).toBe(ov.cash_summary.result_cents);
+      const items = (h.accounts_items as Row[]).map((i) => i.amount_cents as number);
+      expect([...items].sort((a, b) => b - a)).toEqual(items);
+    });
+
     it('tendência: meses passados (real) e futuros (previsão), com entra − sai = diferença', async () => {
       expect((await json('GET', '/overview/trend?back=9')).status).toBe(400);
       expect((await json('GET', '/overview/trend?back=x')).status).toBe(400);

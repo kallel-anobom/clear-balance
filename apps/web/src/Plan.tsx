@@ -130,6 +130,7 @@ export function WithdrawalCard({ month }: { month: string }) {
           </ul>
         </>
       )}
+      {anything && <p className="small"><Link to={`/buraco?mes=${month}`}>Ver onde está o buraco do mês →</Link></p>}
       <p className="muted small">
         “Só o essencial” é uma suposição: metade do que você costuma gastar no cartão até o fechamento. O valor exato aparece quando as faturas fecharem
         e você enviar cada uma em <Link to="/importar">Importar</Link>. Compras depois do fechamento entram na fatura do mês seguinte; Pix e débito saem da conta na hora.

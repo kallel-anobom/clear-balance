@@ -8,6 +8,7 @@ import { countAiCall, getAiState } from '../services/ai.js';
 import { loadChecks } from '../services/checksData.js';
 import { computeOutlook, loadOutlook, MAX_OUTLOOK_MONTHS } from '../services/outlookData.js';
 import { loadReserve } from '../services/reserveData.js';
+import { computeHole } from '../services/hole.js';
 import { buildReminders, computeWithdrawalPlan } from '../services/plan.js';
 import { loadTrend, TREND_MAX_BACK } from '../services/trend.js';
 import { loadReport } from '../services/reportData.js';
@@ -60,6 +61,28 @@ export async function overviewRoutes(app: FastifyInstance) {
     });
     const reminders = buildReminders(out.months.flatMap((m) => m.invoices), today);
     return { ...plan, reminders };
+  });
+
+  // Onde está o buraco: salário − contas fixas − parcelas = o que sobra; as compras do cartão saem dessa sobra.
+  // Só para o mês atual e o seguinte (mesma janela do plano de retirada).
+  app.get<{ Querystring: { month?: string } }>('/overview/hole', async (req) => {
+    const month = monthOrFail(req.query.month);
+    const today = todayISO();
+    const out = await computeOutlook(monthOf(today), 2, today);
+    const idx = out.months.findIndex((m) => m.month === month);
+    if (idx < 0) {
+      return computeHole({ month, has_data: false, income_cents: 0, income_estimated: false, account_items: [], cards_paid_cents: 0, invoices: [] });
+    }
+    const ov = out.overviews[idx];
+    const paidAccounts = ov.cash.items.filter((i) => i.kind !== 'fatura' && i.status === 'paid').map((i) => ({ label: i.label, amount_cents: i.amount_cents }));
+    const pendingAccounts = out.months[idx].other_items.map((i) => ({ label: i.label, amount_cents: i.amount_cents }));
+    return computeHole({
+      month, has_data: true,
+      income_cents: ov.cash_summary.inflows_cents, income_estimated: ov.cash_summary.inflows_estimated,
+      account_items: [...paidAccounts, ...pendingAccounts],
+      cards_paid_cents: ov.cash_summary.cards.paid_cents,
+      invoices: out.months[idx].invoices,
+    });
   });
 
   // Entra × sai mês a mês: meses passados (lançamentos) e futuros (mesma previsão da reserva).

@@ -339,3 +339,20 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px s
 .trend-headline { margin: 0 0 0.75rem; font-size: 1.02rem; }
 .trend-rows { margin-top: 0.75rem; }
 .chart-val.small { font-size: 10px; }
+
+/* Onde está o buraco */
+.stairs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.9rem; }
+.stair-head { display: flex; justify-content: space-between; gap: 1rem; align-items: baseline; }
+.stair-label { font-weight: 600; }
+.stair-track { height: 18px; background: #edf1f4; border-radius: 8px; overflow: hidden; margin: 4px 0; }
+.stair-bar { height: 100%; border-radius: 8px; transition: width .25s; }
+.stair-bar.in { background: #22a05a; }
+.stair-bar.out { background: #e07a2f; }
+.stair-bar.left { background: #0f766e; }
+.stair-bar.left.bad { background: var(--bad); }
+.stair.room { background: #f3f8fd; border: 1px solid #c4d4f8; border-radius: 12px; padding: 0.6rem 0.8rem; }
+.neg-soft { color: #9a4a12; }
+.stair-total { display: flex; justify-content: space-between; align-items: baseline; margin-top: 1rem; padding: 0.8rem 1rem; border-radius: 12px; }
+.stair-total.bad { background: var(--bad-bg); }
+.stair-total.good { background: var(--good-bg); }
+.stair-total-value { font-size: 1.6rem; font-variant-numeric: tabular-nums; }
